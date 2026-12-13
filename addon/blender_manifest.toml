@@ -1,7 +1,7 @@
 schema_version = "1.0.0"
 
 id = "arckep_3d"
-version = "0.1.0"
+version = "0.2.0"
 name = "ArcKep 3D"
 tagline = "AI 3D generation, PBR retexture, retopo & rigging via ArcKep API"
 maintainer = "ArcKep <support@arckep.ru>"

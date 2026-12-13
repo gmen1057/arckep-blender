@@ -9,7 +9,11 @@ from typing import Any
 
 from . import build_api_client, get_job_queue
 from .api_client import ArcKepApiError, ArcKepValidationError
-from .job_queue import STATUS_COMPLETED, download_completed_job_asset
+from .job_queue import (
+    _NON_IMPORTABLE_MEDIA_EXTS,
+    STATUS_COMPLETED,
+    download_completed_job_asset,
+)
 from .scene_io import import_asset_to_scene, load_multiview_manifest_to_blender
 
 try:
@@ -116,6 +120,11 @@ if bpy is not None:
                     wm.arckep_create.last_multiview_info = (
                         f"Job #{target_id}: {', '.join(mv['images'].keys())}"
                     )
+                elif Path(local_path).suffix.lower() in _NON_IMPORTABLE_MEDIA_EXTS:
+                    wm_state.status_message = f"Downloaded media #{target_id}: {Path(local_path).name}"
+                    wm_state.last_error = ""
+                    self.report({"INFO"}, wm_state.status_message)
+                    return {"FINISHED"}
                 else:
                     task_type = (
                         "parts"

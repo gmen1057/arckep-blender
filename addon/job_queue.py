@@ -52,6 +52,9 @@ class _TrackedJob:
     on_failed: JobCallback | None = None
 
 
+_NON_IMPORTABLE_MEDIA_EXTS = frozenset({".mp4", ".gif", ".webm", ".mov"})
+
+
 def _safe_asset_filename(job_id: int, output: dict[str, Any], asset_url: str = "") -> str:
     raw_name = str(output.get("file_name") or "").strip()
     base = os.path.basename(raw_name) if raw_name else ""

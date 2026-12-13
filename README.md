@@ -2,8 +2,8 @@
 
 Официальная интеграция **ArcKep 3D** для **Blender 4.2 LTS — 5.x** и ИИ-ассистентов по протоколу **MCP**:
 
-- **`addon/` (`arckep_3d`, v0.1.0)** — расширение для Blender 4.2+: генерация 3D-моделей по тексту, фото, набору ракурсов и 3D-блокауту (9 моделей), 10 операций доработки сетки (PBR-ретекстура до 8K, ретопология, UV-развёртка, сегментация, авто-риггинг, ретаргет анимаций, конвертация), бесплатная проверка под риг и экспорт в миллиметрах под 3D-печать (`.stl` / `.3mf`).
-- **`mcp_server/` (`arckep-blender-mcp`, v0.1.0)** — локальный stdio MCP-сервер (15 инструментов) для Claude Desktop, Cursor, Windsurf, Codex и Antigravity. Связывает открытую сцену Blender по локальному TCP-мосту `127.0.0.1` с облачным API `https://arckep.ru/api/v1` без выполнения произвольного `exec()` кода.
+- **`addon/` (`arckep_3d`, v0.2.0)** — расширение для Blender 4.2+: генерация 3D-моделей по тексту, фото, набору ракурсов и 3D-блокауту (автообновляемый с сервера каталог моделей: `Hunyuan 3D 3.6`, `Tripo H3.5`, `Tripo H3.1`, `Rodin 2.5`, `Meshy 7.1`, `Idol Max` и др.), доработка сетки на движках **Tripo v3** и **Tencent Hunyuan 3D** (PBR-ретекстура до 8K, ретопология, UV-развёртка, сегментация, авто-риггинг, ретаргет анимаций, конвертация), бесплатная проверка под риг и экспорт в миллиметрах под 3D-печать (`.stl` / `.3mf`).
+- **`mcp_server/` (`arckep-blender-mcp`, v0.2.0)** — локальный stdio MCP-сервер (16 инструментов, совместим с MCP SDK `1.x` и `2.x`, живой каталог `arckep_list_models`) для Claude Desktop, Cursor, Windsurf, Codex и Antigravity. Связывает открытую сцену Blender по локальному TCP-мосту `127.0.0.1` с облачным API `https://arckep.ru/api/v1` без выполнения произвольного `exec()` кода.
 
 ---
 
@@ -21,11 +21,11 @@
 Перетащите эту ссылку прямо в окно открытого Blender 4.2+ — он установит расширение и сразу подключит репозиторий обновлений:
 
 ```text
-https://arckep.ru/blender/arckep_3d-0.1.0.zip?repository=https%3A%2F%2Farckep.ru%2Fblender%2Findex.json&blender_version_min=4.2.0
+https://arckep.ru/blender/arckep_3d-0.2.0.zip?repository=https%3A%2F%2Farckep.ru%2Fblender%2Findex.json&blender_version_min=4.2.0
 ```
 
 ### Способ В. Установка из архива `.zip`
-Скачайте архив `https://arckep.ru/blender/arckep_3d-0.1.0.zip` и выберите **Edit → Preferences → Get Extensions → ⌄ → Install from Disk…**.
+Скачайте архив `https://arckep.ru/blender/arckep_3d-0.2.0.zip` и выберите **Edit → Preferences → Get Extensions → ⌄ → Install from Disk…**.
 
 ---
 
@@ -60,7 +60,7 @@ https://arckep.ru/blender/arckep_3d-0.1.0.zip?repository=https%3A%2F%2Farckep.ru
 }
 ```
 
-Подробный справочник всех 15 инструментов и переменных окружения — в [`mcp_server/README.md`](mcp_server/README.md) и в [документации разработчика](https://arckep.ru/developer/docs).
+Подробный справочник всех 16 инструментов и переменных окружения — в [`mcp_server/README.md`](mcp_server/README.md) и в [документации разработчика](https://arckep.ru/developer/docs).
 
 ---
 
@@ -80,7 +80,7 @@ https://arckep.ru/blender/arckep_3d-0.1.0.zip?repository=https%3A%2F%2Farckep.ru
 BLENDER_BIN=blender ./scripts/build_extension.sh
 ```
 
-Скрипт проверит манифест `addon/blender_manifest.toml`, соберёт `dist/arckep_3d-0.1.0.zip` и сгенерирует `dist/index.json`.
+Скрипт проверит манифест `addon/blender_manifest.toml`, соберёт `dist/arckep_3d-0.2.0.zip` и сгенерирует `dist/index.json`.
 
 ---
 
@@ -97,7 +97,7 @@ BLENDER_BIN=blender ./scripts/build_extension.sh
 
 **ArcKep Blender Suite** connects **Blender 4.2+** and MCP-compatible AI coding/3D assistants to the [ArcKep 3D platform](https://arckep.ru/3d-models).
 
-- **Install in Blender 4.2+:** add remote repository `https://arckep.ru/blender/index.json` in *Edit → Preferences → Get Extensions → Repositories*, drag-and-drop `https://arckep.ru/blender/arckep_3d-0.1.0.zip?repository=https%3A%2F%2Farckep.ru%2Fblender%2Findex.json&blender_version_min=4.2.0` into Blender, or install `https://arckep.ru/blender/arckep_3d-0.1.0.zip` from disk.
+- **Install in Blender 4.2+:** add remote repository `https://arckep.ru/blender/index.json` in *Edit → Preferences → Get Extensions → Repositories*, drag-and-drop `https://arckep.ru/blender/arckep_3d-0.2.0.zip?repository=https%3A%2F%2Farckep.ru%2Fblender%2Findex.json&blender_version_min=4.2.0` into Blender, or install `https://arckep.ru/blender/arckep_3d-0.2.0.zip` from disk.
 - **API Key Scopes:** issue a key at `https://arckep.ru/settings?tab=api` with `models3d:write` and `balance:read`.
 - **Run MCP Server:** start the local bridge in *3D Viewport → N → ArcKep 3D → MCP* and configure `uvx arckep-blender-mcp` with `ARCKEP_API_KEY=ark_live_YOUR_KEY`.
 - **RUB Budget Guard:** `threshold` (default `150 ₽` auto-approve ceiling), `confirm_always` (confirm every paid job in RUB; `0 ₽` rig-check & STL/3MF export run immediately), or `unlimited`.

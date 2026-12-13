@@ -13,9 +13,10 @@ from .api_client import (
     ArcKepApiError,
     ArcKepValidationError,
 )
+from .api_validation import HUNYUAN_RIG_MAX_BYTES
 from .budget_guard import evaluate_prefs_budget, round_rub
 from .catalog_defs import build_process_payload
-from .job_queue import JobEvent
+from .job_queue import _NON_IMPORTABLE_MEDIA_EXTS, JobEvent
 from .scene_io import (
     MESHY_RETEXTURE_MAX_BYTES,
     export_selection_glb,
@@ -89,11 +90,42 @@ def build_process_request_from_ui(
 ) -> tuple[dict[str, Any], str | None]:
     """Read ``wm.arckep_process``, export/upload scene mesh if needed, and build process payload."""
     pp = context.window_manager.arckep_process
+    engine = str(pp.engine or "tripo")
     op = str(pp.operation)
     active = getattr(context, "active_object", None)
     replace_name = (
         active.name if (pp.hide_original and active is not None and active.type == "MESH") else None
     )
+
+    if engine == "hunyuan":
+        hy_kwargs: dict[str, Any] = {"engine": "hunyuan"}
+        if pp.use_source_job_id:
+            jid = int(pp.source_job_id) if pp.source_job_id > 0 else _selected_arckep_job_id(context)
+            if not jid:
+                raise ArcKepValidationError(
+                    400, "MISSING_SOURCE_JOB_ID", "Select an ArcKep object or enter Source Job ID."
+                )
+            hy_kwargs["source_job_id"] = jid
+        else:
+            hy_cap = HUNYUAN_RIG_MAX_BYTES if op == "rig" else MAX_MESH_UPLOAD_BYTES
+            hy_kwargs["model_url"] = _upload_mesh_source(
+                context, client, pp.custom_mesh_path, hy_cap, require_glb=True
+            )
+        if op == "texture":
+            has_img = bool(pp.style_image_path.strip())
+            if has_img:
+                hy_kwargs["image_url"] = _upload_style_image(client, pp.style_image_path)
+            else:
+                hy_kwargs["texture_prompt"] = pp.texture_prompt
+                hy_kwargs["enable_pbr"] = bool(pp.enable_pbr)
+        elif op == "decimate":
+            hy_kwargs["polygon_type"] = pp.hy_polygon_type
+            hy_kwargs["face_level"] = pp.hy_face_level
+        elif op == "rig" and pp.use_hy_motion:
+            hy_kwargs["motion_type"] = int(pp.hy_motion_type)
+        elif op == "convert":
+            hy_kwargs["convert_format"] = pp.hy_convert_format
+        return build_process_payload(op, **hy_kwargs), replace_name
 
     src_kwargs: dict[str, Any] = {}
     if op == "smartsegment" and pp.seg_type == "image":
@@ -188,6 +220,10 @@ def _make_process_callbacks(operation: str, replace_object: str | None):
         output = event.job.get("output") or {}
         if not event.local_path:
             wm_state.status_message = f"Process #{event.job_id} completed"
+            return
+        if Path(event.local_path).suffix.lower() in _NON_IMPORTABLE_MEDIA_EXTS:
+            wm_state.status_message = f"Saved {operation} media #{event.job_id}: {Path(event.local_path).name}"
+            wm_state.last_error = ""
             return
         try:
             extra_tags = {

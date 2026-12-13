@@ -7,6 +7,7 @@ from typing import Any
 
 from . import get_addon_preferences, get_job_queue, get_mcp_bridge
 from .budget_guard import BUDGET_MODE_CONFIRM_ALWAYS, BUDGET_MODE_THRESHOLD
+from .catalog_defs import GENERATION_MODEL_IDS, max_multi_images_for_model
 
 try:
     import bpy  # type: ignore[import-not-found]
@@ -32,7 +33,9 @@ def _draw_header(layout: Any, prefs: Any, wm_state: Any) -> None:
         status_box.label(text=wm_state.status_message, icon="INFO")
     if wm_state.last_error:
         status_box.label(text=wm_state.last_error, icon="CANCEL")
-    status_box.operator("arckep.refresh_balance", icon="FILE_REFRESH")
+    btn_row = status_box.row(align=True)
+    btn_row.operator("arckep.refresh_balance", icon="FILE_REFRESH")
+    btn_row.operator("arckep.sync_models", text="Sync Models", icon="WORLD")
 
     guard_row = status_box.row(align=True)
     if prefs.budget_mode == BUDGET_MODE_THRESHOLD:
@@ -61,7 +64,9 @@ def _draw_header(layout: Any, prefs: Any, wm_state: Any) -> None:
 
 def _draw_create_tab(layout: Any, cp: Any) -> None:
     box = layout.box()
-    box.prop(cp, "model")
+    mrow = box.row(align=True)
+    mrow.prop(cp, "model")
+    mrow.operator("arckep.sync_models", text="", icon="FILE_REFRESH")
     model = str(cp.model)
 
     if model == "tripo-multiview":
@@ -96,8 +101,15 @@ def _draw_create_tab(layout: Any, cp: Any) -> None:
             box.prop(cp, "view_left_path")
             box.prop(cp, "view_back_path")
             box.prop(cp, "view_right_path")
-            if model == "rodin-v2.5":
+            max_imgs = max_multi_images_for_model(model)
+            if max_imgs >= 5:
                 box.prop(cp, "extra_image_5_path")
+            if max_imgs >= 6:
+                box.prop(cp, "extra_image_6_path")
+            if max_imgs >= 7:
+                box.prop(cp, "extra_image_7_path")
+            if max_imgs >= 8:
+                box.prop(cp, "extra_image_8_path")
         elif mode == "multiview_job":
             box.prop(cp, "source_multiview_job_id")
 
@@ -108,6 +120,24 @@ def _draw_create_tab(layout: Any, cp: Any) -> None:
         opts.prop(cp, "enable_pbr")
         opts.prop(cp, "use_face_count")
         opts.prop(cp, "face_count" if cp.use_face_count else "hunyuan_quality")
+    elif model == "hunyuan-3d-3.6":
+        opts.prop(cp, "hunyuan_generate_type")
+        opts.prop(cp, "enable_pbr")
+        opts.prop(cp, "use_face_count")
+        if cp.use_face_count:
+            opts.prop(cp, "hy36_face_count")
+            opts.prop(cp, "hy36_face_strict")
+        if cp.hunyuan_generate_type == "Normal":
+            opts.prop(cp, "hy36_tex_res")
+            opts.prop(cp, "hy36_tex_fmt")
+            row_hy = opts.row(align=True)
+            row_hy.prop(cp, "hy36_seamless")
+            if cp.input_mode != "text":
+                row_hy.prop(cp, "hy36_bake_lighting")
+            if cp.input_mode in ("multi_image", "multiview_job"):
+                opts.prop(cp, "hy36_ao_strength")
+        if cp.input_mode == "text":
+            opts.prop(cp, "hy36_style")
     elif model == "meshy-v7.1":
         if cp.input_mode != "multi_image":
             opts.prop(cp, "meshy_model_type")
@@ -125,6 +155,13 @@ def _draw_create_tab(layout: Any, cp: Any) -> None:
             opts.prop(cp, "enable_animation")
             if cp.enable_animation:
                 opts.prop(cp, "animation_action_id")
+    elif model == "tripo-h3.5":
+        opts.prop(cp, "geometry_quality")
+        row = opts.row(align=True)
+        row.prop(cp, "texture")
+        if cp.texture:
+            row.prop(cp, "enable_pbr")
+            opts.prop(cp, "texture_quality")
     elif model in ("tripo-p1", "tripo-p2", "tripo-h3.1"):
         if model == "tripo-h3.1":
             opts.prop(cp, "generate_parts")
@@ -179,6 +216,32 @@ def _draw_create_tab(layout: Any, cp: Any) -> None:
         opts.prop(cp, "use_seed")
         if cp.use_seed:
             opts.prop(cp, "seed")
+    elif model == "idol-max":
+        opts.prop(cp, "idol_variant")
+        opts.prop(cp, "idol_mesh_res")
+        row_im = opts.row(align=True)
+        row_im.prop(cp, "enable_pbr")
+        row_im.prop(cp, "enable_usdz")
+        opts.prop(cp, "enable_rigging")
+        if cp.enable_rigging:
+            opts.prop(cp, "idol_animations_csv")
+        opts.prop(cp, "idol_image_type")
+        opts.prop(cp, "idol_num_gaussians")
+        opts.prop(cp, "idol_steps")
+        opts.prop(cp, "idol_guidance")
+        opts.prop(cp, "use_seed")
+        if cp.use_seed:
+            opts.prop(cp, "seed")
+    elif model not in GENERATION_MODEL_IDS:
+        # Generic controls for newly released live models discovered via GET /api/v1/models
+        row_gen = opts.row(align=True)
+        row_gen.prop(cp, "texture")
+        row_gen.prop(cp, "enable_pbr")
+        opts.prop(cp, "output_format")
+        opts.prop(cp, "use_seed")
+        if cp.use_seed:
+            opts.prop(cp, "seed")
+        opts.prop(cp, "extra_options_json")
 
     place = layout.box()
     place.prop(cp, "import_to_cursor")
@@ -205,20 +268,39 @@ def _draw_process_tab(layout: Any, context: Any, pp: Any) -> None:
         src.label(text=pp.rig_check_summary, icon="CHECKMARK")
 
     op_box = layout.box()
+    op_box.prop(pp, "engine")
     op_box.prop(pp, "operation")
+    engine = str(pp.engine)
     op = str(pp.operation)
-    if op in ("complete", "retarget"):
+    if engine == "tripo" and op in ("complete", "retarget"):
         op_box.prop(pp, "source_job_id")
     else:
         op_box.prop(pp, "use_source_job_id")
         if pp.use_source_job_id:
             op_box.prop(pp, "source_job_id")
-        elif not (op == "smartsegment" and pp.seg_type == "image"):
+        elif not (engine == "tripo" and op == "smartsegment" and pp.seg_type == "image"):
             op_box.prop(pp, "custom_mesh_path")
     op_box.prop(pp, "hide_original")
 
     cfg = layout.box()
-    if op == "texture":
+    if engine == "hunyuan":
+        if op == "texture":
+            cfg.prop(pp, "texture_prompt")
+            cfg.prop(pp, "style_image_path")
+            if pp.texture_prompt.strip() and not pp.style_image_path.strip():
+                cfg.prop(pp, "enable_pbr")
+        elif op == "decimate":
+            cfg.prop(pp, "hy_polygon_type")
+            cfg.prop(pp, "hy_face_level")
+        elif op == "rig":
+            cfg.prop(pp, "use_hy_motion")
+            if pp.use_hy_motion:
+                cfg.prop(pp, "hy_motion_type")
+        elif op == "convert":
+            cfg.prop(pp, "hy_convert_format")
+        else:
+            cfg.label(text=f"Hunyuan {op.upper()} runs directly over GLB.", icon="INFO")
+    elif op == "texture":
         cfg.prop(pp, "texture_model")
         if pp.texture_model != "meshy-n1-retexture":
             cfg.prop(pp, "texture_prompt")
@@ -230,7 +312,7 @@ def _draw_process_tab(layout: Any, context: Any, pp: Any) -> None:
             cfg.prop(pp, "enable_original_uv")
         elif pp.texture_model == "meshy-n1-retexture":
             cfg.prop(pp, "enable_original_uv")
-        else:
+        elif pp.texture_model == "tripo":
             cfg.prop(pp, "texture_quality")
             cfg.prop(pp, "bake")
         cfg.prop(pp, "enable_pbr")

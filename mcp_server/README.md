@@ -1,8 +1,10 @@
 # `arckep-blender-mcp`
 
-Local stdio **Model Context Protocol (MCP)** server connecting **Blender 4.2 LTS – 5.x** (via the **ArcKep 3D** Blender extension's loopback TCP bridge) with the **ArcKep Public 3D API** (`/api/v1/models3d`).
+Local stdio **Model Context Protocol (MCP)** server (supports both MCP SDK `1.x` and `2.x` / `2026-07-28` spec) connecting **Blender 4.2 LTS – 5.x** (via the **ArcKep 3D** Blender extension's loopback TCP bridge) with the **ArcKep Public 3D API** (`/api/v1/models3d`).
 
 Licensed under **MIT**. Zero `exec()` of arbitrary Python code in Blender — all scene inspection, viewport rendering, asset import, and object placement run through typed loopback commands on `127.0.0.1`.
+
+**Auto-updating 3D Model Catalog:** `arckep-blender-mcp` queries `GET /api/v1/models?type=model3d` live (`arckep_list_models`, cached for 5 minutes with offline fallback) and supports forward-compatible pass-through for newly released 3D models without requiring a package reinstall.
 
 ---
 
@@ -26,7 +28,7 @@ Licensed under **MIT**. Zero `exec()` of arbitrary Python code in Blender — al
 }
 ```
 
-Required API key scopes: `models3d:write` and `balance:read` (local `blender_*` scene tools work even without `ARCKEP_API_KEY`).
+Required API key scopes: `models3d:write` and `balance:read` (local `blender_*` scene tools and `arckep_list_models` work even without `ARCKEP_API_KEY`).
 
 ---
 
@@ -54,7 +56,7 @@ Agents **cannot** change `budget_mode` or `max_auto_cost_rub` via tool arguments
 
 ---
 
-## Available MCP Tools (15)
+## Available MCP Tools (16)
 
 ### Local Blender Scene Bridge (`127.0.0.1`)
 - `blender_ping` — bridge status, Blender/add-on versions, open `.blend`, and active Budget Guard policy.
@@ -65,12 +67,13 @@ Agents **cannot** change `budget_mode` or `max_auto_cost_rub` via tool arguments
 - `blender_transform_object` — move, rotate (degrees), scale, and snap objects onto the ground plane (`Z = 0`).
 
 ### ArcKep 3D Cloud, Post-Processing & 3D Print (`/api/v1`)
+- `arckep_list_models` — free `0` ₽ live auto-updating catalog of all 3D generation models, post-processing engines (`tripo` & `hunyuan`), modes, and RUB prices from `GET /api/v1/models?type=model3d`.
 - `arckep_get_balance` — personal or B2B corporate RUB balance + active Budget Guard settings.
 - `arckep_list_generations` — paginated generation history or single job inspection (`job_id`).
 - `arckep_import_generation` — download a completed archive job and import it into Blender with `arckep_job_id`.
-- `arckep_estimate_generation` — free `0` ₽ quote across all 9 creation models (`rodin-v2.5`, `meshy-v7.1`, `tripo-h3.1`, `tripo-p2`, `tripo-p1`, `hunyuan-3d-3.1`, `tripo-multiview`, `tripo-splat`, `idol`), including live Blender viewport blockout capture.
-- `arckep_generate_3d` — full 3D / multiview generation with Budget Guard enforcement, polling, download, and scene import.
+- `arckep_estimate_generation` — free `0` ₽ quote across all live creation models (`hunyuan-3d-3.6`, `tripo-h3.5`, `tripo-h3.1`, `rodin-v2.5`, `meshy-v7.1`, `idol-max`, `hunyuan-3d-3.1`, `tripo-p2`, `tripo-p1`, `tripo-multiview`, `tripo-splat`, `idol`, and newly released models), including live Blender viewport blockout capture.
+- `arckep_generate_3d` — full 3D / multiview / splat generation with Budget Guard enforcement, polling, download, and scene import.
 - `arckep_check_rig` — free `0` ₽ skeleton compatibility check (`rig-check`) for a scene object, job ID, or local mesh.
-- `arckep_estimate_process` — free `0` ₽ quote across all 10 mesh operations (`texture`, `decimate`, `uv`, `segment`, `smartsegment`, `complete`, `rig`, `retarget`, `rig_and_retarget`, `convert`).
-- `arckep_process_mesh` — run any of the 10 post-processing operations with Budget Guard enforcement and scene import (`ArcKep_Parts_<id>` grouping for segmentation/completion).
+- `arckep_estimate_process` — free `0` ₽ quote across Tripo (10 mesh operations + `meshy-v7-retexture` / `meshy-n1-retexture`) and Tencent Hunyuan 3D tools (`options={"engine": "hunyuan"}`: `convert`, `decimate`, `segment`, `texture`, `rig`, `uv`).
+- `arckep_process_mesh` — run any Tripo or Hunyuan post-processing operation with Budget Guard enforcement and scene import (`ArcKep_Parts_<id>` grouping for segmentation/completion).
 - `arckep_export_print_stl` — free `0` ₽ slicer-ready binary `.stl` or `.3mf` export in millimeters (`target_size_mm`, `z_up`, `place_on_bed`).

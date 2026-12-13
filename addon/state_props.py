@@ -8,10 +8,14 @@ nor local session paths are ever serialized into ``.blend`` project files.
 from __future__ import annotations
 
 from .catalog_defs import (
-    GENERATION_MODEL_ITEMS,
+    HUNYUAN36_STYLE_ITEMS,
+    HUNYUAN36_TEX_FMT_ITEMS,
+    HUNYUAN36_TEX_RES_ITEMS,
     HUNYUAN_GEN_TYPE_ITEMS,
     HUNYUAN_QUALITY_ITEMS,
     IDOL_IMAGE_TYPE_ITEMS,
+    IDOL_MAX_MESH_RES_ITEMS,
+    IDOL_MAX_VARIANT_ITEMS,
     MESHY_MODEL_TYPE_ITEMS,
     MULTIVIEW_OP_ITEMS,
     OUTPUT_FORMAT_ITEMS,
@@ -23,17 +27,22 @@ from .catalog_defs import (
     TRIPO_TEX_QUALITY_ITEMS,
     VIEWPORT_CAPTURE_MODE_ITEMS,
     allowed_input_modes_for_model,
+    get_generation_model_enum_items,
 )
 from .process_defs import (
     COMPLETION_MODE_ITEMS,
     CONVERT_FORMAT_ITEMS,
     DECIMATE_MODEL_ITEMS,
     FBX_PRESET_ITEMS,
+    HUNYUAN_CONVERT_FORMAT_ITEMS,
+    HUNYUAN_FACE_LEVEL_ITEMS,
+    HUNYUAN_POLYGON_TYPE_ITEMS,
+    HUNYUAN_TOOL_OP_IDS,
     MESHY_TEX_RES_ITEMS,
     ORIENTATION_AXIS_ITEMS,
     PRINT_FORMAT_ITEMS,
     PRINT_SCALE_AXIS_ITEMS,
-    PROCESS_OP_ITEMS,
+    PROCESS_ENGINE_ITEMS,
     RIG_MODEL_ITEMS,
     RIG_OUT_FORMAT_ITEMS,
     RIG_SPEC_ITEMS,
@@ -41,7 +50,8 @@ from .process_defs import (
     SEG_GRANULARITY_ITEMS,
     SMART_GRANULARITY_ITEMS,
     SMART_SEG_TYPE_ITEMS,
-    TEXTURE_MODEL_ITEMS,
+    get_process_op_enum_items,
+    get_texture_model_enum_items,
 )
 
 try:
@@ -81,6 +91,12 @@ if bpy is not None:
         last_job_id: IntProperty(default=0, min=0, options=_SKIP)  # type: ignore[valid-type]
         pending_confirm_cost_rub: FloatProperty(default=0.0, min=0.0, precision=2, options=_SKIP)  # type: ignore[valid-type]
         pending_confirm_target: StringProperty(default="", options=_SKIP)  # type: ignore[valid-type]
+        catalog_synced: BoolProperty(default=False, options=_SKIP)  # type: ignore[valid-type]
+
+    def _dynamic_generation_model_items(
+        _self: object, _context: object
+    ) -> tuple[tuple[str, str, str, int], ...]:
+        return get_generation_model_enum_items()
 
     def _dynamic_create_input_items(
         self: object, _context: object
@@ -96,13 +112,29 @@ if bpy is not None:
         if str(getattr(self, "input_mode", "")) not in {item[0] for item in allowed}:
             setattr(self, "input_mode", allowed[0][0])
 
+    def _dynamic_process_op_items(
+        self: object, _context: object
+    ) -> tuple[tuple[str, str, str, int], ...]:
+        engine = str(getattr(self, "engine", "tripo") or "tripo")
+        return get_process_op_enum_items(engine)
+
+    def _sync_process_operation(self: object, _context: object) -> None:
+        engine = str(getattr(self, "engine", "tripo") or "tripo")
+        if engine == "hunyuan" and str(getattr(self, "operation", "")) not in HUNYUAN_TOOL_OP_IDS:
+            setattr(self, "operation", "texture")
+
+    def _dynamic_texture_model_items(
+        _self: object, _context: object
+    ) -> tuple[tuple[str, str, str, int], ...]:
+        return get_texture_model_enum_items()
+
     class ArcKepCreateProps(bpy.types.PropertyGroup):
         """Form state for 3D model creation on the 3D cursor."""
 
         model: EnumProperty(
             name="Model",
-            items=GENERATION_MODEL_ITEMS,
-            default="tripo-h3.1",
+            items=_dynamic_generation_model_items,
+            default=0,
             update=_sync_create_input_mode,
             options=_SKIP,
         )  # type: ignore[valid-type]
@@ -119,6 +151,9 @@ if bpy is not None:
         view_back_path: StringProperty(name="Back", subtype="FILE_PATH", default="", options=_SKIP)  # type: ignore[valid-type]
         view_right_path: StringProperty(name="Right", subtype="FILE_PATH", default="", options=_SKIP)  # type: ignore[valid-type]
         extra_image_5_path: StringProperty(name="Extra #5", subtype="FILE_PATH", default="", options=_SKIP)  # type: ignore[valid-type]
+        extra_image_6_path: StringProperty(name="Extra #6", subtype="FILE_PATH", default="", options=_SKIP)  # type: ignore[valid-type]
+        extra_image_7_path: StringProperty(name="Extra #7", subtype="FILE_PATH", default="", options=_SKIP)  # type: ignore[valid-type]
+        extra_image_8_path: StringProperty(name="Extra #8", subtype="FILE_PATH", default="", options=_SKIP)  # type: ignore[valid-type]
         source_multiview_job_id: IntProperty(name="Multiview Job ID", default=0, min=0, options=_SKIP)  # type: ignore[valid-type]
 
         texture: BoolProperty(name="Texture", default=True, options=_SKIP)  # type: ignore[valid-type]
@@ -157,6 +192,15 @@ if bpy is not None:
         use_face_count: BoolProperty(name="Custom Faces", default=False, options=_SKIP)  # type: ignore[valid-type]
         face_count: IntProperty(name="Face Count", default=500000, min=40000, max=1500000, options=_SKIP)  # type: ignore[valid-type]
 
+        hy36_face_count: IntProperty(name="Faces (1K–2M)", default=2000000, min=1000, max=2000000, options=_SKIP)  # type: ignore[valid-type]
+        hy36_face_strict: BoolProperty(name="Strict Face Count", default=False, options=_SKIP)  # type: ignore[valid-type]
+        hy36_tex_res: EnumProperty(name="Texture Res", items=HUNYUAN36_TEX_RES_ITEMS, default="4k", options=_SKIP)  # type: ignore[valid-type]
+        hy36_tex_fmt: EnumProperty(name="Texture Format", items=HUNYUAN36_TEX_FMT_ITEMS, default="jpeg", options=_SKIP)  # type: ignore[valid-type]
+        hy36_seamless: BoolProperty(name="Seamless UV", default=False, options=_SKIP)  # type: ignore[valid-type]
+        hy36_bake_lighting: BoolProperty(name="Delight Photo", default=False, options=_SKIP)  # type: ignore[valid-type]
+        hy36_ao_strength: FloatProperty(name="AO Strength", default=0.0, min=0.0, max=1.0, options=_SKIP)  # type: ignore[valid-type]
+        hy36_style: EnumProperty(name="Text Style", items=HUNYUAN36_STYLE_ITEMS, default="none", options=_SKIP)  # type: ignore[valid-type]
+
         multiview_op: EnumProperty(
             name="Operation",
             items=MULTIVIEW_OP_ITEMS,
@@ -174,6 +218,18 @@ if bpy is not None:
         idol_num_gaussians: IntProperty(name="Gaussians", default=262144, min=32768, max=1048576, options=_SKIP)  # type: ignore[valid-type]
         idol_steps: IntProperty(name="Steps", default=50, min=1, max=50, options=_SKIP)  # type: ignore[valid-type]
         idol_guidance: FloatProperty(name="Guidance", default=3.0, min=0.0, max=10.0, options=_SKIP)  # type: ignore[valid-type]
+        idol_variant: EnumProperty(name="Variant", items=IDOL_MAX_VARIANT_ITEMS, default="max", options=_SKIP)  # type: ignore[valid-type]
+        idol_mesh_res: EnumProperty(name="Mesh Res", items=IDOL_MAX_MESH_RES_ITEMS, default="1024", options=_SKIP)  # type: ignore[valid-type]
+        enable_usdz: BoolProperty(name="Also Export USDZ", default=False, options=_SKIP)  # type: ignore[valid-type]
+        idol_animations_csv: StringProperty(name="Clips (walk,run,jump,idle)", default="", options=_SKIP)  # type: ignore[valid-type]
+
+        extra_options_json: StringProperty(
+            name="Extra JSON",
+            description="Optional JSON dict of extra options for newly released live 3D models",
+            default="",
+            maxlen=2048,
+            options=_SKIP,
+        )  # type: ignore[valid-type]
 
         import_to_cursor: BoolProperty(name="Place at 3D Cursor", default=True, options=_SKIP)  # type: ignore[valid-type]
         scale_target_m: FloatProperty(name="Target Size (m, 0=raw)", default=0.0, min=0.0, max=100.0, options=_SKIP)  # type: ignore[valid-type]
@@ -182,14 +238,25 @@ if bpy is not None:
     class ArcKepProcessProps(bpy.types.PropertyGroup):
         """Form state for 1-click post-processing of selected Blender meshes."""
 
-        operation: EnumProperty(name="Operation", items=PROCESS_OP_ITEMS, default="texture", options=_SKIP)  # type: ignore[valid-type]
+        engine: EnumProperty(
+            name="Engine",
+            items=PROCESS_ENGINE_ITEMS,
+            default="tripo",
+            update=_sync_process_operation,
+            options=_SKIP,
+        )  # type: ignore[valid-type]
+        operation: EnumProperty(
+            name="Operation", items=_dynamic_process_op_items, default=0, options=_SKIP
+        )  # type: ignore[valid-type]
         use_source_job_id: BoolProperty(name="Use Cloud Job ID", default=False, options=_SKIP)  # type: ignore[valid-type]
         source_job_id: IntProperty(name="Source Job ID", default=0, min=0, options=_SKIP)  # type: ignore[valid-type]
         custom_mesh_path: StringProperty(name="External Mesh", subtype="FILE_PATH", default="", options=_SKIP)  # type: ignore[valid-type]
         hide_original: BoolProperty(name="Hide Source Mesh", default=False, options=_SKIP)  # type: ignore[valid-type]
 
-        texture_model: EnumProperty(name="Engine", items=TEXTURE_MODEL_ITEMS, default="tripo", options=_SKIP)  # type: ignore[valid-type]
-        texture_prompt: StringProperty(name="Texture Prompt", default="", maxlen=800, options=_SKIP)  # type: ignore[valid-type]
+        texture_model: EnumProperty(
+            name="Retex Engine", items=_dynamic_texture_model_items, default=0, options=_SKIP
+        )  # type: ignore[valid-type]
+        texture_prompt: StringProperty(name="Texture Prompt", default="", maxlen=1024, options=_SKIP)  # type: ignore[valid-type]
         style_image_path: StringProperty(name="Style Image", subtype="FILE_PATH", default="", options=_SKIP)  # type: ignore[valid-type]
         style_image_2_path: StringProperty(name="Style Image #2", subtype="FILE_PATH", default="", options=_SKIP)  # type: ignore[valid-type]
         texture_resolution: EnumProperty(name="Resolution", items=MESHY_TEX_RES_ITEMS, default="2k", options=_SKIP)  # type: ignore[valid-type]
@@ -202,6 +269,12 @@ if bpy is not None:
         face_limit: IntProperty(name="Face Limit", default=5000, min=48, max=2000000, options=_SKIP)  # type: ignore[valid-type]
         quad: BoolProperty(name="Quad Mesh", default=False, options=_SKIP)  # type: ignore[valid-type]
         smart_uv: BoolProperty(name="Smart UV (v3.0)", default=False, options=_SKIP)  # type: ignore[valid-type]
+
+        hy_polygon_type: EnumProperty(name="Topology", items=HUNYUAN_POLYGON_TYPE_ITEMS, default="triangle", options=_SKIP)  # type: ignore[valid-type]
+        hy_face_level: EnumProperty(name="Face Density", items=HUNYUAN_FACE_LEVEL_ITEMS, default="medium", options=_SKIP)  # type: ignore[valid-type]
+        hy_convert_format: EnumProperty(name="Target Format", items=HUNYUAN_CONVERT_FORMAT_ITEMS, default="FBX", options=_SKIP)  # type: ignore[valid-type]
+        use_hy_motion: BoolProperty(name="Apply Motion Clip", default=False, options=_SKIP)  # type: ignore[valid-type]
+        hy_motion_type: IntProperty(name="Motion ID (0–48)", default=0, min=0, max=48, options=_SKIP)  # type: ignore[valid-type]
 
         export_orientation: EnumProperty(name="Orientation", items=ORIENTATION_AXIS_ITEMS, default="+x", options=_SKIP)  # type: ignore[valid-type]
         compress_geometry: BoolProperty(name="Compress Geometry", default=False, options=_SKIP)  # type: ignore[valid-type]

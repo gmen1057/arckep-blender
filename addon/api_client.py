@@ -36,7 +36,7 @@ from .api_validation import (
 )
 
 DEFAULT_BASE_URL = "https://arckep.ru/api/v1"
-USER_AGENT = "ArcKep-Blender-Addon/0.1.0"
+USER_AGENT = "ArcKep-Blender-Addon/0.2.0"
 
 _CACHE_LOCK = threading.Lock()
 _UPLOAD_STAT_CACHE: dict[tuple[str, int, int, str, str], dict[str, Any]] = {}
@@ -136,7 +136,10 @@ class ArcKepApiClient:
     def get_balance(self) -> dict[str, Any]:
         return self._request_json("GET", "/balance")
 
-    def list_models(self) -> dict[str, Any]:
+    def list_models(self, model_type: str | None = None) -> dict[str, Any]:
+        if model_type:
+            q = urllib.parse.urlencode({"type": model_type})
+            return self._request_json("GET", f"/models?{q}")
         return self._request_json("GET", "/models")
 
     def upload_file(

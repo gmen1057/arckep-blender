@@ -9,6 +9,7 @@ from collections.abc import Mapping
 from typing import Any
 
 MAX_MESH_UPLOAD_BYTES = 150 * 1024 * 1024  # 150 MiB
+HUNYUAN_RIG_MAX_BYTES = 60 * 1024 * 1024  # 60 MiB
 MAX_IMAGE_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MiB
 MAX_IDEMPOTENCY_KEY_LEN = 128
 
@@ -143,10 +144,17 @@ def validate_process_source(payload: Mapping[str, Any]) -> None:
     op = payload.get("operation")
     if not isinstance(op, str) or not op.strip():
         raise ArcKepValidationError(400, "INVALID_PARAMETER", "Process payload requires 'operation'.")
+    engine = str(payload.get("engine") or "tripo").strip()
     raw_job = payload.get("source_job_id")
     has_job = raw_job is not None and not isinstance(raw_job, bool)
     model_url = payload.get("model_url")
     has_model = isinstance(model_url, str) and bool(model_url.strip())
+    if engine == "hunyuan":
+        if has_job == has_model:
+            raise ArcKepValidationError(
+                400, "INVALID_PARAMETER", "Hunyuan 3D tools require exactly one of source_job_id or model_url."
+            )
+        return
     if op == "smartsegment" and payload.get("seg_type") == "image":
         img = payload.get("image_url")
         if not (isinstance(img, str) and img.strip()) or has_job or has_model:

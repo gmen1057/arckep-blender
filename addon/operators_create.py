@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
 from typing import Any
 
 from . import build_api_client, get_addon_preferences, get_job_queue
@@ -13,9 +15,10 @@ from .catalog_defs import (
     RODIN_FAST_TIERS,
     RODIN_STANDARD_TIERS,
     build_generation_payload,
+    max_multi_images_for_model,
     rodin_allowed_mesh_options,
 )
-from .job_queue import JobEvent
+from .job_queue import _NON_IMPORTABLE_MEDIA_EXTS, JobEvent
 from .scene_io import (
     capture_viewport_png,
     import_asset_to_scene,
@@ -76,7 +79,7 @@ def build_create_request_from_ui(context: Any, client: ArcKepApiClient) -> dict[
         src_kwargs["image_url"] = str(client.upload_file_cached(cap["filepath"])["key"])
     elif mode == "multi_image":
         four_slots = [cp.view_front_path, cp.view_left_path, cp.view_back_path, cp.view_right_path]
-        if model in ("tripo-p1", "tripo-p2", "tripo-h3.1"):
+        if model in ("tripo-p1", "tripo-p2", "tripo-h3.1", "tripo-h3.5"):
             if not cp.view_front_path.strip():
                 raise ArcKepValidationError(
                     400, "INVALID_PARAMETER", f"{model} multi-image requires Front image slot."
@@ -86,9 +89,15 @@ def build_create_request_from_ui(context: Any, client: ArcKepApiClient) -> dict[
                 for p in four_slots
             ]
         else:
-            slots = [*four_slots, cp.extra_image_5_path] if model == "rodin-v2.5" else four_slots
+            all_slots = [
+                *four_slots,
+                cp.extra_image_5_path,
+                cp.extra_image_6_path,
+                cp.extra_image_7_path,
+                cp.extra_image_8_path,
+            ][: max_multi_images_for_model(model)]
             src_kwargs["image_urls"] = [
-                _upload_local_path(client, p, "multi-view") for p in slots if p.strip()
+                _upload_local_path(client, p, "multi-view") for p in all_slots if p.strip()
             ]
     elif mode == "multiview_job":
         src_kwargs["source_multiview_job_id"] = cp.source_multiview_job_id
@@ -101,6 +110,23 @@ def build_create_request_from_ui(context: Any, client: ArcKepApiClient) -> dict[
             generate_type=cp.hunyuan_generate_type,
             quality=None if cp.use_face_count else cp.hunyuan_quality,
             face_count=cp.face_count if cp.use_face_count else None,
+        )
+    if model == "hunyuan-3d-3.6":
+        gen_type = str(cp.hunyuan_generate_type)
+        style_arg = cp.hy36_style if (mode == "text" and cp.hy36_style != "none") else None
+        return build_generation_payload(
+            model,
+            **src_kwargs,
+            generate_type=gen_type,
+            enable_pbr=cp.enable_pbr,
+            face_count=cp.hy36_face_count if cp.use_face_count else None,
+            face_strict_mode=cp.hy36_face_strict if cp.use_face_count else None,
+            texture_resolution=cp.hy36_tex_res if gen_type == "Normal" else None,
+            texture_format=cp.hy36_tex_fmt if gen_type == "Normal" else None,
+            seamless_texture=cp.hy36_seamless if gen_type == "Normal" else None,
+            bake_lighting=cp.hy36_bake_lighting if (gen_type == "Normal" and mode != "text") else None,
+            ao_strength=cp.hy36_ao_strength if (gen_type == "Normal" and mode in ("multi_image", "multiview_job")) else None,
+            style=style_arg,
         )
     if model == "meshy-v7.1":
         mtype = "standard" if mode == "multi_image" else cp.meshy_model_type
@@ -116,6 +142,16 @@ def build_create_request_from_ui(context: Any, client: ArcKepApiClient) -> dict[
             enable_rigging=rig,
             enable_animation=bool(cp.enable_animation) if rig else False,
             animation_action_id=cp.animation_action_id,
+        )
+    if model == "tripo-h3.5":
+        return build_generation_payload(
+            model,
+            **src_kwargs,
+            texture=cp.texture,
+            enable_pbr=cp.enable_pbr if cp.texture else False,
+            texture_quality=cp.texture_quality if cp.texture else None,
+            geometry_quality=cp.geometry_quality,
+            output_format="glb",
         )
     if model in ("tripo-p1", "tripo-p2", "tripo-h3.1"):
         gen_parts = bool(cp.generate_parts) if model == "tripo-h3.1" else False
@@ -182,7 +218,42 @@ def build_create_request_from_ui(context: Any, client: ArcKepApiClient) -> dict[
             guidance_scale=cp.idol_guidance,
             seed=cp.seed if cp.use_seed else None,
         )
-    return build_generation_payload(model, **src_kwargs)
+    if model == "idol-max":
+        rig = bool(cp.enable_rigging)
+        return build_generation_payload(
+            model,
+            **src_kwargs,
+            output_format="glb",
+            idol_variant=cp.idol_variant,
+            mesh_resolution=int(cp.idol_mesh_res),
+            enable_pbr=cp.enable_pbr,
+            enable_rigging=rig,
+            enable_usdz=cp.enable_usdz,
+            idol_animations=cp.idol_animations_csv if rig else None,
+            image_type=cp.idol_image_type,
+            num_gaussians=cp.idol_num_gaussians,
+            num_inference_steps=cp.idol_steps,
+            guidance_scale=cp.idol_guidance,
+            seed=cp.seed if cp.use_seed else None,
+        )
+
+    extra_opts: dict[str, Any] = {
+        "texture": bool(cp.texture),
+        "enable_pbr": bool(cp.enable_pbr),
+        "output_format": str(cp.output_format),
+    }
+    if cp.use_seed:
+        extra_opts["seed"] = int(cp.seed)
+    raw_json = (cp.extra_options_json or "").strip()
+    if raw_json:
+        try:
+            parsed_extra = json.loads(raw_json)
+        except json.JSONDecodeError as exc:
+            raise ArcKepValidationError(400, "INVALID_PARAMETER", f"Extra JSON must be valid JSON object: {exc}") from exc
+        if not isinstance(parsed_extra, dict):
+            raise ArcKepValidationError(400, "INVALID_PARAMETER", "Extra JSON must be a JSON object.")
+        extra_opts.update(parsed_extra)
+    return build_generation_payload(model, allow_unknown_model=True, **src_kwargs, **extra_opts)
 
 
 def _make_create_callbacks(import_to_cursor: bool, scale_target_m: float, gen_parts: bool):
@@ -202,6 +273,10 @@ def _make_create_callbacks(import_to_cursor: bool, scale_target_m: float, gen_pa
                 wm_state.last_error = ""
                 return
             if event.local_path:
+                if Path(event.local_path).suffix.lower() in _NON_IMPORTABLE_MEDIA_EXTS:
+                    wm_state.status_message = f"Saved media #{event.job_id}: {Path(event.local_path).name}"
+                    wm_state.last_error = ""
+                    return
                 is_parts = gen_parts or bool(output.get("can_complete_parts"))
                 task_type = "parts" if is_parts else str(output.get("tripo_task_type") or "generation")
                 extra_tags = {

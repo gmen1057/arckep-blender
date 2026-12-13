@@ -9,6 +9,8 @@ When installed as an extension, ``__package__`` is ``"bl_ext.<repo>.arckep_3d"``
 
 from __future__ import annotations
 
+import contextlib
+import threading
 from typing import Any
 
 from .api_client import (
@@ -23,10 +25,11 @@ from .budget_guard import (
     BUDGET_MODE_UNLIMITED,
     DEFAULT_MAX_AUTO_COST_RUB,
 )
+from .catalog_defs import reset_live_catalog, sync_live_catalog
 from .job_queue import ArcKepJobQueue
 
 ADDON_PACKAGE: str = __package__ or __name__
-ADDON_VERSION: tuple[int, int, int] = (0, 1, 0)
+ADDON_VERSION: tuple[int, int, int] = (0, 2, 0)
 
 _JOB_QUEUE: ArcKepJobQueue | None = None
 _MCP_BRIDGE: ArcKepMcpBridge | None = None
@@ -255,11 +258,40 @@ if bpy is not None:
             wm_state.is_corporate = bool(data.get("is_corporate", False))
             wm_state.corporate_name = str(data.get("corporate_name") or "")
             wm_state.last_error = ""
+            with contextlib.suppress(ArcKepApiError, Exception):
+                models_resp = client.list_models(model_type="model3d")
+                sync_res = sync_live_catalog(models_resp)
+                if sync_res.get("synced"):
+                    wm_state.catalog_synced = True
             if wm_state.is_corporate and wm_state.corporate_name:
                 msg = f"{wm_state.corporate_name}: {wm_state.balance_rub} RUB"
             else:
                 msg = f"Balance: {wm_state.balance_rub} RUB"
             self.report({"INFO"}, msg)
+            return {"FINISHED"}
+
+    class ARCKEP_OT_sync_models(bpy.types.Operator):
+        """Sync the live 3D model catalog from GET /api/v1/models?type=model3d."""
+
+        bl_idname = "arckep.sync_models"
+        bl_label = "Sync Live Models"
+        bl_description = "Fetch latest 3D models, modes, and RUB pricing hints from ArcKep"
+
+        def execute(self, context: Any) -> set[str]:
+            wm_state = context.window_manager.arckep_state
+            try:
+                client = build_api_client(context)
+                resp = client.list_models(model_type="model3d")
+                res = sync_live_catalog(resp)
+            except ArcKepApiError as exc:
+                wm_state.last_error = exc.message
+                self.report({"ERROR"}, exc.message)
+                return {"CANCELLED"}
+            count = int(res.get("generation_count") or 0)
+            wm_state.catalog_synced = bool(res.get("synced"))
+            wm_state.last_error = ""
+            wm_state.status_message = f"Synced {count} live 3D model(s)"
+            self.report({"INFO"}, wm_state.status_message)
             return {"FINISHED"}
 
     def _start_mcp_op(op: Any, context: Any) -> set[str]:
@@ -317,6 +349,7 @@ if bpy is not None:
         ArcKepAddonPreferences,
         *STATE_CLASSES,
         ARCKEP_OT_refresh_balance,
+        ARCKEP_OT_sync_models,
         ARCKEP_OT_start_mcp_bridge,
         ARCKEP_OT_stop_mcp_bridge,
         ARCKEP_OT_toggle_mcp_bridge,
@@ -345,6 +378,18 @@ if bpy is not None:
         _JOB_QUEUE = ArcKepJobQueue()
         _JOB_QUEUE.register_bpy_timer()
         _MCP_BRIDGE = ArcKepMcpBridge()
+        with contextlib.suppress(Exception):
+            prefs = get_addon_preferences()
+            if prefs.api_key.strip():
+                bg_client = ArcKepApiClient(
+                    api_key=prefs.api_key, base_url=prefs.api_base_url or DEFAULT_BASE_URL, timeout=10.0
+                )
+
+                def _bg_sync() -> None:
+                    with contextlib.suppress(Exception):
+                        sync_live_catalog(bg_client.list_models(model_type="model3d"))
+
+                threading.Thread(target=_bg_sync, name="arckep-3d-catalog-autosync", daemon=True).start()
 
     def unregister() -> None:
         global _JOB_QUEUE, _MCP_BRIDGE
@@ -355,6 +400,7 @@ if bpy is not None:
             _JOB_QUEUE.shutdown(wait=False)
             _JOB_QUEUE = None
         clear_upload_cache()
+        reset_live_catalog()
         for attr, _ in reversed(_WM_PROPS):
             if hasattr(bpy.types.WindowManager, attr):
                 delattr(bpy.types.WindowManager, attr)
